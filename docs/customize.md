@@ -2,7 +2,7 @@
 
 How to make this page look and feel like yours without rewriting it.
 
-The entire UI lives in [`src/app/music/page.tsx`](../src/app/music/page.tsx).
+The entire UI lives in [`src/app/music/MusicPage.tsx`](../src/app/music/MusicPage.tsx).
 1,200 lines, one file, no abstractions to chase. Most of what you'll want to
 change is right at the top or marked with comments.
 
@@ -10,29 +10,31 @@ change is right at the top or marked with comments.
 
 ## The accent color
 
-The original uses Apple Music red, `#fc3c44`. It appears in the now-playing
-visualizer, the audio progress bar, the play button, the "c." period — pretty
-much every place the eye lands.
+Set `ACCENT_COLOR` to a hex value and redeploy:
 
-Open `src/app/music/page.tsx`, search for `#fc3c44`, and replace all of them
-with your color of choice. There are roughly fifteen occurrences and they're
-all the same intent (the brand accent). A `find . -name "page.tsx" -exec sed
--i '' 's/#fc3c44/#YOUR_COLOR/g' {} +` works if you trust your replacement.
+```
+ACCENT_COLOR=#1db954
+```
+
+It defaults to Apple Music red, `#fc3c44`, and is used everywhere the eye
+lands: the now-playing visualizer, the progress bar, the play button, the dot
+in the corner mark. In code it is the Tailwind colour `accent` (`text-accent`,
+`bg-accent/25`) and the CSS variable `var(--accent)`.
 
 > **Pick something with high contrast against `#0a0a0f`.** The page is
 > dark, and the accent is used in small interactive areas. Pastels and
-> mid-saturation greens disappear. Vivid is good. Spotify green works.
-> Last.fm red works. Hot pink works.
+> mid-saturation greens disappear. Vivid is good.
 
 If you want to also change the background away from `#0a0a0f`, it's referenced
-in three places: `globals.css`, the page wrapper near the top of `page.tsx`,
-and the stats-grid background in `AlbumDetailPanel`. Search and replace.
+in three places: `globals.css`, the page wrapper near the top of
+`MusicPage.tsx`, and the stats-grid background in `AlbumDetailPanel`. Search
+and replace.
 
 ---
 
 ## The page title
 
-The big "Recently Played" headline is at the bottom of `page.tsx`, inside
+The big "Recently Played" headline is at the bottom of `MusicPage.tsx`, inside
 the title `<motion.div>`. Change the text, change the size (it's a
 `clamp(1.6rem, 3.2vw, 2.4rem)`), or replace the Apple Music eyebrow above
 it with your own service name.
@@ -43,27 +45,24 @@ controls the browser tab title and Open Graph share cards.
 
 ---
 
-## The username / brand mark
+## Your name and the mark
 
-Top-left of the nav row, you'll find this block:
+The mark in the top-left corner is your first initial and an accent dot:
+`s.` for Sam. It comes from your name, which you set on the setup screen
+before connecting stylo, or with `SITE_NAME` at any time. The same name
+appears in the browser tab and in stylo ("Sam's server").
 
-```tsx
-<span className="leading-none tracking-[-0.04em] text-white select-none"
-      style={{ ...DRUK, fontSize: '1.15rem' }}>
-  c<span style={{ color: '#fc3c44' }}>.</span>
-</span>
-```
+For a logo instead of a letter, replace the `{mark}` span in the nav row of
+`MusicPage.tsx` with an `<Image>`.
 
-That's the `c.` logo. Replace with your initial, name, or an `<Image>` if
-you've got a logomark. The accent dot is doing real work — it's a tiny but
-effective brand signature, and it costs you nothing to keep the pattern with
-a different letter.
+`HOME_URL` adds a small "home" link beside the mark, for getting back to the
+rest of your site.
 
 ---
 
 ## The fonts
 
-Two stacks, both at the top of `page.tsx`:
+Two stacks, both at the top of `MusicPage.tsx`:
 
 ```tsx
 const MONO = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace', fontWeight: 400 }
@@ -101,7 +100,7 @@ without configuration; for a self-hosted font use `next/font/local`.
 
 ## The copy
 
-Every visible string is in `page.tsx`. Notable ones to scan for:
+Every visible string is in `MusicPage.tsx`. Notable ones to scan for:
 
 | String | Where it lives |
 | --- | --- |
@@ -154,5 +153,4 @@ the play button entirely.
 
 ## When you've done all of this
 
-You've got a page that's recognizably yours. Now go [wire up your
-data](data-sources.md) so it stops showing the author's listening history.
+You've got a page that's recognizably yours. Now [deploy it](deploy.md) and connect stylo so it shows your listening.

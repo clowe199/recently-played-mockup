@@ -9,10 +9,10 @@ project, but you'll want to read it before making structural changes.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│  src/app/music/page.tsx                                         │
+│  src/app/music/MusicPage.tsx                                    │
 │  ────────────────────────                                       │
 │  MusicHistoryPage (default export)                              │
-│   ├── Nav row (logomark + back link + refresh)                  │
+│   ├── Nav row (your initial + optional home link + refresh)     │
 │   ├── Title block ("Recently Played", collapses when expanded)  │
 │   ├── Stats strip                                               │
 │   ├── NowPlayingStrip       (optional, from /api/now-playing)   │
@@ -24,20 +24,38 @@ project, but you'll want to read it before making structural changes.
 │        └── Track list                                           │
 └─────────────────────────────────────────────────────────────────┘
                               │
-                              ▼  fetches from
+                              ▼  reads
 ┌─────────────────────────────────────────────────────────────────┐
-│  Stub API routes (all under src/app/api/)                       │
+│  API routes (src/app/api/)                                      │
 │  ────────────────────────                                       │
-│  GET  /api/apple-music/history   →  sample data                 │
-│  GET  /api/apple-music/search    →  proxies iTunes Search       │
-│  GET  /api/now-playing           →  most-recent sample track    │
-│  GET  /api/spotify/search        →  returns null (stub)         │
+│  GET   /api/apple-music/history         plays + lifetime totals │
+│  GET   /api/apple-music/track-history   every play of a track   │
+│  GET   /api/apple-music/artist-history  every track by artist   │
+│  GET   /api/now-playing                 the live strip          │
+│  GET   /api/apple-music/search          proxies iTunes Search   │
+│  GET   /api/account, /api/health                                │
+│                                                                 │
+│  POST  /api/scrobble                    ◀── stylo, with the key │
+│  PATCH /api/scrobble/artwork            ◀──                     │
+│  POST  /api/now-playing                 ◀──                     │
+└─────────────────────────────────────────────────────────────────┘
+                              │
+                              ▼  all go through
+┌─────────────────────────────────────────────────────────────────┐
+│  src/lib/store/   Postgres, a folder, or memory, picked from    │
+│                   what the host provides                        │
+│  src/lib/auth.ts  the key: generated on /setup, or CRON_SECRET  │
+│  src/lib/site.ts  name, accent colour, home link                │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-One page component, four small route handlers. Everything else is in the
-same file. The CoverFlow, the AlbumDetailPanel, the AudioVisualizer — they're
-all defined above `MusicHistoryPage` in `page.tsx`.
+One page component, a handful of small route handlers, and a store behind
+them. The CoverFlow, the AlbumDetailPanel, the AudioVisualizer are all defined
+above `MusicHistoryPage` in `MusicPage.tsx`. The `page.tsx` beside it is a few
+lines: it reads the name and home link on the server and passes them in.
+
+`/setup` is the only other screen. It exists to hand the key to stylo and
+steps aside once that is done.
 
 ---
 
@@ -154,15 +172,14 @@ go ahead and extract. Until then, leave it.
 
 ## What's intentionally absent
 
-- **A database.** This is a UI mockup. Data lives in
-  `src/lib/sampleHistory.ts` until you replace it.
-- **Auth.** The page is public by design. If you want it private, wrap it
-  in middleware (`src/middleware.ts`) and check a session cookie.
-- **A scrobble write path.** The `/api/scrobble` endpoint isn't included.
-  See [`docs/data-sources.md`](data-sources.md) for a starting template if
-  you want one.
+- **Accounts.** One server is one person's page. The only secret is the key
+  stylo holds, and the page itself is public by design. If you want it
+  private, wrap it in middleware (`src/middleware.ts`).
+- **Live Activity pushes.** Updating stylo's Lock Screen activity from the
+  server needs an Apple push key. The app manages without it.
 - **Tests.** It's a single visual page that's easier to verify by looking at
-  it than by writing snapshots. If you build real components on top, that
-  calculus changes.
+  it than by writing snapshots, and the API contract is short enough to check
+  with the curl commands in [stylo-api.md](stylo-api.md). If you build more
+  on top, that calculus changes.
 
 These are tradeoffs, not omissions. Add them if you need them.

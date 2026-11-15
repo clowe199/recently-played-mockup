@@ -1,16 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { isAuthorized, authFailureReason } from '@/lib/auth'
-import { addScrobble } from '@/lib/scrobbleStore'
+import { getStore } from '@/lib/store'
 
 /**
  * POST /api/scrobble — receive one finished play.
  *
- * The endpoint the stylo iOS app needs in order to record anything. Until
- * this existed, a fork deployed from docs/deploy.md would pass stylo's
- * connection test — that test calls the history stub, which was already
- * here — and then 404 every scrobble, so setup looked successful and no
- * history ever appeared.
- *
+ * The endpoint the stylo iOS app needs in order to record anything.
  * Contract: docs/stylo-api.md
  */
 
@@ -26,8 +21,8 @@ interface Body {
 }
 
 export async function POST(req: NextRequest) {
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: authFailureReason(req) }, { status: 401 })
+  if (!(await isAuthorized(req))) {
+    return NextResponse.json({ error: await authFailureReason() }, { status: 401 })
   }
 
   let body: Body
@@ -42,6 +37,8 @@ export async function POST(req: NextRequest) {
   const playedAt = num(body.playedAt)
   const durationMs = num(body.durationMs)
 
+  // stylo's connection test relies on this: it posts `{}` and reads a 400 as
+  // "the write endpoint exists and my key is right" without storing a play.
   if (!name || !artist || playedAt === null || durationMs === null) {
     return NextResponse.json(
       { error: 'name, artist, playedAt and durationMs are required.' },
@@ -59,13 +56,14 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const inserted = await addScrobble({
+  const store = await getStore()
+  const inserted = await store.addScrobble({
     name,
     artist,
     album: str(body.album),
     artwork: str(body.artwork),
-    playedAt,
-    durationMs,
+    playedAt: Math.round(playedAt),
+    durationMs: Math.max(0, Math.round(durationMs)),
   })
 
   // `inserted: false` is a success, not an error — it means this was

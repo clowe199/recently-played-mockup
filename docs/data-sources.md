@@ -1,10 +1,41 @@
-# Wire up your data
+# Where plays are kept, and other data sources
 
-The page renders bundled sample data out of the box. This guide shows how to
-swap that for real listening history.
+With stylo connected there is nothing to wire up: the app sends plays, the
+server keeps them, the page shows them. This guide is for two other cases.
+You want to know where your history physically lives, or you want the page
+without stylo, fed from Last.fm or a Spotify export.
 
-You have exactly one job: make `GET /api/apple-music/history` return your
-data in the shape the page expects. Where the data comes from is up to you.
+---
+
+## Where plays are kept
+
+[`src/lib/store/`](../src/lib/store) picks a backend from what the host offers:
+
+| The host has | Backend | File |
+| --- | --- | --- |
+| `DATABASE_URL` | Postgres. Tables are created on first use. | `postgres.ts` |
+| A disk that lasts | A folder: `plays.jsonl` and `meta.json` | `file.ts` |
+| Neither | Memory. Gone on restart, and the setup screen says so. | `memory.ts` |
+
+The folder is `DATA_DIR`, or a Railway volume's mount path, or `data/` next to
+the code. `plays.jsonl` is one JSON object per line, so it can be read,
+searched and backed up with ordinary tools.
+
+To add a backend (SQLite, Redis, anything), implement the `Store` interface in
+[`types.ts`](../src/lib/store/types.ts) and add a line to `open()` in
+[`index.ts`](../src/lib/store/index.ts). No route needs to change.
+
+To move hosts, copy the folder, or dump and restore the two Postgres tables
+(`scrobbles` and `stylo_meta`).
+
+---
+
+## Using a different source instead of stylo
+
+The page reads one endpoint. Make `GET /api/apple-music/history` return your
+data in the shape below and the page works, wherever the data comes from. The
+recipes that follow each replace the body of
+[`src/app/api/apple-music/history/route.ts`](../src/app/api/apple-music/history/route.ts).
 
 ---
 
@@ -99,59 +130,6 @@ takes about thirty seconds.
 
 ---
 
-## Recipe: a Postgres database
-
-If you have your own scrobbler service writing to Postgres, hit it directly.
-
-```ts
-// src/app/api/apple-music/history/route.ts
-import { NextResponse } from 'next/server'
-import { Pool } from 'pg'
-
-export const dynamic = 'force-dynamic'
-
-const pool = new Pool({ connectionString: process.env.DATABASE_URL })
-
-export async function GET() {
-  const recent = await pool.query(`
-    SELECT name, artist, album, artwork_url, url, played_at, duration_ms
-    FROM scrobbles
-    ORDER BY played_at DESC
-    LIMIT 200
-  `)
-
-  const totals = await pool.query(`
-    SELECT
-      COUNT(*)                                     AS total_tracks,
-      COUNT(DISTINCT name || '|' || artist)        AS unique_tracks,
-      COUNT(DISTINCT artist)                       AS unique_artists,
-      COALESCE(SUM(duration_ms), 0) / 60000        AS total_minutes
-    FROM scrobbles
-  `)
-
-  return NextResponse.json({
-    totalTracks:   Number(totals.rows[0].total_tracks),
-    uniqueTracks:  Number(totals.rows[0].unique_tracks),
-    uniqueArtists: Number(totals.rows[0].unique_artists),
-    totalMinutes:  Number(totals.rows[0].total_minutes),
-    history: recent.rows.map(r => ({
-      name:       r.name,
-      artist:     r.artist,
-      album:      r.album,
-      artwork:    r.artwork_url,
-      url:        r.url,
-      playedAt:   new Date(r.played_at).getTime(),
-      durationMs: r.duration_ms,
-    })),
-  })
-}
-```
-
-Don't forget to `npm install pg @types/pg`. Set `DATABASE_URL` in your
-deploy's environment.
-
----
-
 ## Recipe: Spotify export
 
 If you've got a Spotify extended streaming history export (the JSON files
@@ -195,58 +173,6 @@ the extended one).
 
 ---
 
-## Recipe: a scrobbler push endpoint
-
-If you want to accept scrobbles from a client app (like the CloweScrobbler
-iOS app), add a `POST` handler that an external app can push to. The minimal
-version:
-
-```ts
-// src/app/api/scrobble/route.ts
-import { NextResponse } from 'next/server'
-import { Pool } from 'pg'
-
-const pool = new Pool({ connectionString: process.env.DATABASE_URL })
-
-export async function POST(req: Request) {
-  // Simple shared-secret auth
-  const provided = req.headers.get('authorization')?.replace(/^Bearer\s+/, '')
-  if (provided !== process.env.CRON_SECRET) {
-    return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
-  }
-
-  const body = await req.json()
-  // Expected shape: { name, artist, album?, artworkURL?, durationMs?, playedAt: number }
-
-  // De-dupe: don't insert if the same name+artist was scrobbled within
-  // the last 30 seconds. Protects against double-fires from clients.
-  const recent = await pool.query(
-    `SELECT 1 FROM scrobbles
-     WHERE name = $1 AND artist = $2 AND played_at > now() - interval '30 seconds'
-     LIMIT 1`,
-    [body.name, body.artist]
-  )
-  if (recent.rowCount && recent.rowCount > 0) {
-    return NextResponse.json({ inserted: false, reason: 'duplicate' })
-  }
-
-  await pool.query(
-    `INSERT INTO scrobbles (name, artist, album, artwork_url, duration_ms, played_at)
-     VALUES ($1, $2, $3, $4, $5, to_timestamp($6 / 1000.0))`,
-    [body.name, body.artist, body.album ?? null, body.artworkURL ?? null,
-     body.durationMs ?? 0, body.playedAt]
-  )
-
-  return NextResponse.json({ inserted: true })
-}
-```
-
-Set `CRON_SECRET` to a random string. Any client that wants to scrobble
-passes it as `Authorization: Bearer <secret>`. This is what the
-CloweScrobbler app's "API Secret" field is asking for.
-
----
-
 ## A note on caching
 
 If you're hitting a slow data source, wrap your handler in
@@ -260,26 +186,10 @@ new scrobbles.
 
 ## What about now-playing?
 
-[`src/app/api/now-playing/route.ts`](../src/app/api/now-playing/route.ts) is
-the second-most-interesting endpoint. It should return either
-`{ track: null }` when nothing is playing, or:
-
-```ts
-{
-  track: {
-    name:    string,
-    artist:  string,
-    album?:  string,
-    artwork?: string | null,
-    setAt:   number,  // ms since epoch — when the track started
-  }
-}
-```
-
-If your scrobbler client pings a "now playing" endpoint on track start, store
-the most recent one with a short TTL (60–90 seconds is reasonable) and return
-it here. If you don't care about real-time, return `{ track: null }` and the
-LIVE strip just won't show. That's fine.
+[`src/app/api/now-playing/route.ts`](../src/app/api/now-playing/route.ts)
+already handles it for stylo. If your source has no live signal, leave it
+alone: with nothing posted to it, it returns `{ track: null }` and the LIVE
+strip does not show.
 
 ---
 

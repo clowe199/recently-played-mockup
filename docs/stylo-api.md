@@ -3,50 +3,48 @@
 What the [stylo](https://github.com/clowe199/CloweScrobbler) iOS app expects
 from a server you point it at.
 
-## Read this first
+## What this repo implements
 
-The write path ships and works. The read-back endpoints do not:
-
-| stylo calls | this repo ships |
+| stylo calls | this repo |
 | --- | --- |
-| `POST /api/scrobble` | ✅ **receives plays, deduped** |
+| `POST /api/scrobble` | ✅ receives plays, de-duplicated |
 | `PATCH /api/scrobble/artwork` | ✅ |
-| `POST /api/now-playing` | ✅ |
-| `GET /api/apple-music/history` | ✅ (sample data — see the caveat below) |
-| `GET /api/apple-music/track-history` | ❌ |
-| `GET /api/apple-music/artist-history` | ❌ |
+| `POST /api/now-playing` | ✅ including `{"clear": true}` |
+| `GET /api/apple-music/history` | ✅ lifetime totals and recent plays |
+| `GET /api/apple-music/track-history` | ✅ |
+| `GET /api/apple-music/artist-history` | ✅ |
+| `GET /api/account` | ✅ once the page has a name |
 | `POST /api/live-activity` | ❌ |
 | `POST /api/live-activity/end` | ❌ |
 
-**But the default store is in memory.** A fresh fork will accept scrobbles,
-dedupe them correctly and answer exactly as stylo expects — and lose the lot on
-restart, and on serverless hosts keep a separate copy per instance. That is
-enough to watch the round trip work and confirm your secret is right. It is not
-somewhere to keep a year of listening. Point
-[`src/lib/scrobbleStore.ts`](../src/lib/scrobbleStore.ts) at a real database and
-every route below keeps working untouched.
-
-The two `apple-music/*-history` endpoints are what the app's Track Details
-screen reads back. Without them it falls back to the phone's local log, which
-holds the last 500 plays — so those screens work, they just cannot see further
-back than the phone can. Nothing breaks; you get less.
-
 `live-activity` is only for pushing Lock Screen updates while the app is
-suspended. Skip it unless you are set up for APNs.
+suspended, which needs an Apple push key on the server. Without it stylo
+updates the activity itself whenever it is awake, and treats the 404 as "not
+supported" rather than an error.
+
+Plays are kept in Postgres or in a folder, whichever the host provides. See
+[data-sources.md](./data-sources.md#where-plays-are-kept).
 
 ## Authentication
 
-Every request carries the shared secret as a bearer token:
+Every request from stylo carries the shared key as a bearer token:
 
 ```
-Authorization: Bearer <your-secret>
+Authorization: Bearer <key>
 Content-Type: application/json
 ```
 
-That is the same value as `CRON_SECRET` in [`.env.example`](../.env.example),
-and the same one you paste into stylo under **Settings → Connections → Your
-server → Private Key**. Reject anything without it — anyone holding it can
-write to your listening history.
+The write endpoints (`POST` and `PATCH`) require it and answer `401` without
+it. The read endpoints are public, because they are what the public page is
+drawn from.
+
+The key is one of two things:
+
+- **Generated.** A fresh server makes its own the first time `/setup` is
+  opened and hands it to stylo through the `stylo://connect?url=…&key=…` link
+  on that screen. This is the default.
+- **`CRON_SECRET`.** If that variable is set it is the key, and nothing is
+  generated or displayed.
 
 Timestamps are **Unix milliseconds** throughout, as `Int64`.
 
@@ -159,7 +157,7 @@ Match on `playedAt` and update in place.
 
 ## `POST /api/now-playing`
 
-Fire-and-forget. What is playing right now, for a live indicator on your page.
+Fire-and-forget. What is playing right now, for the live strip on the page.
 
 ```jsonc
 {
@@ -170,9 +168,25 @@ Fire-and-forget. What is playing right now, for a live indicator on your page.
 }
 ```
 
-Implemented here. Do not write these to history — a now-playing ping is
-not a play, and the same track will arrive again through `/api/scrobble` if it
-finishes.
+When playback pauses or stops, stylo sends `{ "clear": true }` and the strip
+disappears. A signal that is never cleared (a phone that lost its connection)
+is dropped after twelve minutes.
+
+These are not written to history. A now-playing ping is not a play, and the
+same track arrives again through `/api/scrobble` if it finishes.
+
+---
+
+## `GET /api/account`
+
+Public. Whose server this is, which stylo shows once connected.
+
+```jsonc
+{ "name": "Sam", "avatarInitials": "S" }
+```
+
+Answers `404` until the page has been given a name on the setup screen or
+through `SITE_NAME`.
 
 ---
 
@@ -191,7 +205,7 @@ With your deploy live and your secret exported:
 
 ```bash
 export STYLO_URL=https://your-domain.com
-export STYLO_SECRET=your-shared-secret
+export STYLO_SECRET=your-key
 
 # 1. Connection test — this is what stylo's Save button calls.
 curl -s -H "Authorization: Bearer $STYLO_SECRET" \
@@ -209,8 +223,7 @@ curl -s -X POST -H "Authorization: Bearer $STYLO_SECRET" \
 Step 2 should return `{"success":true,"inserted":true}`, and running it a
 second time `inserted:false` — that is the dedupe working, not a failure.
 
-A 404 there means you are on a fork from before the write endpoint existed.
-A 401 means `CRON_SECRET` is unset on the server, or does not match what you
-sent; the response body says which.
+A 401 means the key does not match, or the server has none yet because
+`/setup` has never been opened; the response body says which.
 
-Verify without a secret too — every one of these should refuse you.
+Send the write requests without a key too. Every one of them should refuse you.

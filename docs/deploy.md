@@ -1,96 +1,65 @@
 # Deploy
 
-Pick a target. They all work — the project is a stock Next.js 15 app with no
-exotic build steps.
+Every path ends the same way: open the address you were given, and the setup
+screen connects stylo. What differs between hosts is only where your plays are
+kept, so each section below says what that is.
+
+Check any deploy with `/api/health`. It answers with where plays are going and
+whether that place lasts:
+
+```json
+{ "ok": true, "storage": "postgres", "persistent": true }
+```
+
+`"persistent": false` means plays will be lost on the next restart. The setup
+screen refuses to connect stylo until that is fixed, and tells you how.
+
+---
 
 ## Vercel
 
-The path of least resistance. Vercel made Next.js.
+[**Deploy with Vercel**](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fclowe199%2Frecently-played-mockup&project-name=recently-played&repository-name=recently-played&stores=%5B%7B%22type%22%3A%22integration%22%2C%22integrationSlug%22%3A%22neon%22%2C%22productSlug%22%3A%22neon%22%2C%22protocol%22%3A%22storage%22%7D%5D)
 
-1. Push your fork to GitHub.
-2. Go to <https://vercel.com/new> and import the repo.
-3. Accept the defaults and click Deploy.
+The button copies this repository into your GitHub account, creates a Neon
+Postgres database, connects it to the project and deploys. Accept the
+defaults. When it finishes, open the address and connect stylo.
 
-If you've wired up real data, add your env vars (e.g. `DATABASE_URL`,
-`CRON_SECRET`, `LASTFM_API_KEY`) under **Settings → Environment Variables**
-before the first deploy.
+Vercel has no disk that lasts, so the database is not optional there. If you
+imported the repository by hand instead of using the button, add one under
+**Storage → Create Database → Neon** and redeploy.
 
-Custom domain: **Settings → Domains**. Vercel will issue and rotate the
-TLS cert for free.
+Custom domain: **Settings → Domains**.
 
 ---
 
 ## Railway
 
-Good fit if you also need Postgres on the same provider — it's one click in
-the Railway dashboard.
+[**Deploy on Railway**](https://railway.com/new/template?template=https%3A%2F%2Fgithub.com%2Fclowe199%2Frecently-played-mockup&referralCode=PoO3nM)
 
-[**One-click deploy**](https://railway.com/new/template?template=https%3A%2F%2Fgithub.com%2Fclowe199%2Frecently-played-mockup&referralCode=PoO3nM)
+Railway builds the included `Dockerfile` and keeps plays in a folder, which
+needs a volume to survive a redeploy:
 
-Or manually:
+1. Deploy from the button, or **New Project → Deploy from GitHub repo**.
+2. Right-click the service, choose **Attach Volume**, and mount it at `/data`.
+3. Under **Settings → Networking**, generate a domain.
 
-1. <https://railway.com/new> → **Deploy from GitHub** → your fork.
-2. Railway auto-detects Next.js. Accept the defaults.
-3. Add env vars under **Variables**.
-4. (Optional) Add a Postgres plugin and Railway will set `DATABASE_URL`
-   automatically.
+Open the domain and connect stylo. If you skipped step 2 the setup screen says
+so instead of connecting.
 
-Custom domain: **Settings → Networking → Generate Domain**, then add your
-own under **Custom Domain**.
-
----
-
-## Fly.io
-
-If you want it close to your users geographically and you're comfortable
-with a `fly.toml`.
-
-```bash
-brew install flyctl
-fly auth signup
-cd recently-played-mockup
-fly launch
-```
-
-`fly launch` writes a `fly.toml` for you and offers to deploy. The Next.js
-buildpack is auto-detected. Set env vars with `fly secrets set
-DATABASE_URL=...`.
+Prefer a database? Add a Postgres service and reference its `DATABASE_URL`
+from this one. The server uses Postgres whenever that variable exists.
 
 ---
 
 ## Docker
 
-If you're hosting somewhere with no idea about Node and you just want a
-container:
-
-```dockerfile
-# Dockerfile
-FROM node:20-alpine AS deps
-WORKDIR /app
-COPY package.json package-lock.json* ./
-RUN npm ci
-
-FROM node:20-alpine AS build
-WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
-RUN npm run build
-
-FROM node:20-alpine AS run
-WORKDIR /app
-ENV NODE_ENV=production
-COPY --from=build /app/.next ./.next
-COPY --from=build /app/public ./public
-COPY --from=build /app/package.json ./
-COPY --from=build /app/node_modules ./node_modules
-EXPOSE 3000
-CMD ["npm", "start"]
-```
-
 ```bash
 docker build -t recently-played .
-docker run -p 3000:3000 --env-file .env recently-played
+docker run -d -p 3000:3000 -v recently-played-data:/data recently-played
 ```
+
+The named volume is what keeps your history. Without `-v`, plays live in the
+container and go when it does.
 
 ---
 
@@ -104,14 +73,15 @@ npm run build
 npm run start  # listens on $PORT or 3000
 ```
 
-Run it under a process manager so it survives reboots. `systemd` works,
-`pm2` works, `tmux` will technically work and we don't judge.
+Plays are kept in `data/` next to the code. Back that folder up and you have
+backed up everything. Set `DATA_DIR` to put it somewhere else.
 
-`systemd` example (`/etc/systemd/system/music.service`):
+Run it under a process manager so it survives reboots. A `systemd` unit
+(`/etc/systemd/system/music.service`):
 
 ```ini
 [Unit]
-Description=Recently Played mockup
+Description=Recently Played
 After=network.target
 
 [Service]
@@ -120,7 +90,6 @@ User=youruser
 WorkingDirectory=/home/youruser/recently-played-mockup
 Environment=PORT=3000
 Environment=NODE_ENV=production
-EnvironmentFile=/home/youruser/recently-played-mockup/.env
 ExecStart=/usr/bin/npm run start
 Restart=on-failure
 RestartSec=5s
@@ -134,18 +103,51 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now music
 ```
 
-Front it with Caddy or nginx for TLS.
+Front it with Caddy or nginx for TLS. stylo needs an `https` address to reach
+it from outside your network.
 
 ---
 
-## A note on environment variables
+## Connecting stylo
 
-The mockup itself needs zero env vars to run. The moment you wire up real
-data (a database, an API key, a shared secret), you'll start needing them.
-[`.env.example`](../.env.example) is the canonical list — copy it to `.env`
-locally, and replicate the values in your deploy's secret store.
+Open your address. A server nobody has connected to opens on `/setup`.
 
-Never commit `.env`. It's already in `.gitignore`. Don't undo that.
+- **On the iPhone that has stylo:** tap **Connect stylo**.
+- **On a computer:** point the iPhone camera at the QR code.
+
+stylo opens, shows you the address it is about to connect to, and connects
+when you confirm. The setup screen turns to "Connected" by itself.
+
+You can also enter it by hand. The setup screen has the address and the key
+under **Or enter it by hand**; in stylo they go in **Settings → Connections →
+Your server**.
+
+### About the key
+
+The server generates the key the first time `/setup` is opened and shows it
+until stylo connects. After that it is never shown again. Anyone who opens
+`/setup` before you connect can see it, so connect first and share the address
+second.
+
+To choose the key yourself, set `CRON_SECRET` before opening `/setup`. The
+server uses it, never displays it, and you type the same value into stylo.
+That is also how you recover from a lost key: set `CRON_SECRET` to a new
+value, then enter that value in stylo.
+
+---
+
+## Settings
+
+All optional. See [`.env.example`](../.env.example) for the full list.
+
+| Variable | What it does |
+| --- | --- |
+| `SITE_NAME` | Your name. Also settable on the setup screen. |
+| `ACCENT_COLOR` | Accent colour as hex, for example `#1db954`. |
+| `HOME_URL` | Adds a "home" link in the corner of the page. |
+| `CRON_SECRET` | Your own key, in place of the generated one. |
+| `DATABASE_URL` | Use this Postgres database. |
+| `DATA_DIR` | Keep the plays folder here. |
 
 ---
 
@@ -157,28 +159,5 @@ Wherever you deploy, the domain setup is roughly:
 2. Add the domain in your provider's dashboard.
 3. Wait for TLS to provision (seconds to a few minutes).
 
-The `/music` path is what you'll be sharing. `your-domain.com/music` is the
-URL the README keeps mentioning — that's the public-facing artifact.
-
----
-
-## If you are pointing the stylo app at this
-
-Deploying is not the last step, and the failure is a quiet one.
-
-`POST /api/scrobble` works out of the box — authenticated, validated and
-deduplicated. What it does NOT do by default is remember anything past a
-restart: the store is in memory, so on Vercel or any serverless host each
-instance keeps its own copy and none of it survives.
-
-So the order is: deploy, set `CRON_SECRET`, confirm a scrobble round-trips with
-the curl check in [**docs/stylo-api.md**](./stylo-api.md), and only then swap
-[`src/lib/scrobbleStore.ts`](../src/lib/scrobbleStore.ts) for a real database.
-Doing it that way means when storage misbehaves you already know the transport
-and the secret are fine.
-
----
-
-## You're live
-
-Go play a song so the timestamps look real and share the link.
+If you change the address after connecting, update it in stylo under
+**Settings → Connections → Your server**. The key stays the same.

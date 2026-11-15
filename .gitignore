@@ -29,3 +29,9 @@ yarn-error.log*
 # editor
 .vscode/
 .idea/
+
+# local play storage (see src/lib/store)
+/data
+
+# logs
+*.log

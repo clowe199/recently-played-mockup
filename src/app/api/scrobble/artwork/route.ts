@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { isAuthorized, authFailureReason } from '@/lib/auth'
-import { setArtwork } from '@/lib/scrobbleStore'
+import { getStore } from '@/lib/store'
 
 /**
  * PATCH /api/scrobble/artwork — backfill cover art for a play already stored.
@@ -13,8 +13,8 @@ import { setArtwork } from '@/lib/scrobbleStore'
 export const dynamic = 'force-dynamic'
 
 export async function PATCH(req: NextRequest) {
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: authFailureReason(req) }, { status: 401 })
+  if (!(await isAuthorized(req))) {
+    return NextResponse.json({ error: await authFailureReason() }, { status: 401 })
   }
 
   let body: { playedAt?: unknown; artworkURL?: unknown }
@@ -24,7 +24,8 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Body must be JSON.' }, { status: 400 })
   }
 
-  const playedAt = typeof body.playedAt === 'number' ? body.playedAt : null
+  const playedAt =
+    typeof body.playedAt === 'number' && Number.isFinite(body.playedAt) ? body.playedAt : null
   const artworkURL =
     typeof body.artworkURL === 'string' && body.artworkURL.trim()
       ? body.artworkURL.trim()
@@ -37,7 +38,8 @@ export async function PATCH(req: NextRequest) {
     )
   }
 
-  const updated = await setArtwork(playedAt, artworkURL)
+  const store = await getStore()
+  const updated = await store.setArtwork(Math.round(playedAt), artworkURL)
   // A miss is not an error. The play may predate this store, or have been
   // deduped away — either way there is nothing to repair and nothing broke.
   return NextResponse.json({ success: true, updated })

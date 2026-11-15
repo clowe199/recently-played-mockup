@@ -5,7 +5,8 @@ This is a small project. Contributions welcome but not expected.
 ## What's in scope
 
 - **Bug fixes** to the page itself.
-- **More data-source recipes** in [`docs/data-sources.md`](docs/data-sources.md).
+- **More storage backends** in `src/lib/store/`, and **more data-source
+  recipes** in [`docs/data-sources.md`](docs/data-sources.md).
   If you wired this up to YouTube Music, Tidal, Plex, Subsonic, or something
   else exotic, a PR adding the recipe is great.
 - **Better documentation**. If you got stuck somewhere, that's evidence the
@@ -21,9 +22,8 @@ This is a small project. Contributions welcome but not expected.
   bar, that's a fork, not a PR.
 - **Build-system changes** (alternate bundlers, monorepo splits, etc.) —
   the deliberate simplicity is the point.
-- **Adding a database, auth, or a scrobble-write path** as part of the
-  default project. Document the pattern in `docs/`, but the mockup stays
-  data-stub-first.
+- **Accounts or multi-user hosting.** One deploy is one person's page. That
+  is what keeps setup to two steps.
 
 ## How
 
@@ -37,7 +37,7 @@ That's it.
 
 ## A note on style
 
-The single-file `page.tsx` is intentional. Don't split it up.
+The single-file `MusicPage.tsx` is intentional. Don't split it up.
 
 The Tailwind classes are intentionally long and inline. Don't extract them
 into `@apply` blocks or styled components.

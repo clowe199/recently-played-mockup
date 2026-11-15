@@ -1,0 +1,155 @@
+import {
+  DEDUPE_WINDOW_MS,
+  TOP_N,
+  type ArtistTrack,
+  type Scrobble,
+  type Store,
+  type Totals,
+} from './types'
+
+const norm = (s: string) => s.trim().toLowerCase()
+
+/**
+ * Everything held in one array, newest first.
+ *
+ * On its own this is the last-resort store: it is what you get on a host with
+ * no database and no writable disk, and it forgets everything on restart. The
+ * file store extends it and adds the part that makes it durable.
+ *
+ * A personal listening history is tens of thousands of rows at most, so the
+ * queries below scan the array rather than keep indexes.
+ */
+export class MemoryStore implements Store {
+  readonly kind: 'file' | 'memory' = 'memory'
+  readonly persistent: boolean = false
+
+  protected plays: Scrobble[] = []
+  protected meta = new Map<string, string>()
+  private cachedTotals: Totals | null = null
+
+  /**
+   * Dedupe is not optional politeness. stylo retries a scrobble whose network
+   * call failed, and its Recover flow resubmits older plays it thinks were
+   * missed — so the same play genuinely does arrive twice.
+   */
+  protected isDuplicate(s: Scrobble): boolean {
+    const name = norm(s.name)
+    const artist = norm(s.artist)
+    return this.plays.some(
+      (p) =>
+        Math.abs(p.playedAt - s.playedAt) < DEDUPE_WINDOW_MS &&
+        norm(p.name) === name &&
+        norm(p.artist) === artist,
+    )
+  }
+
+  protected insert(s: Scrobble): void {
+    // Almost every play is newer than everything stored, so this is usually
+    // an unshift. Recover can send older ones, which is what the search is for.
+    let i = 0
+    while (i < this.plays.length && this.plays[i].playedAt > s.playedAt) i++
+    this.plays.splice(i, 0, s)
+    this.cachedTotals = null
+  }
+
+  protected findByPlayedAt(playedAt: number): Scrobble | undefined {
+    return this.plays.find((p) => Math.abs(p.playedAt - playedAt) < DEDUPE_WINDOW_MS)
+  }
+
+  async addScrobble(s: Scrobble): Promise<boolean> {
+    if (this.isDuplicate(s)) return false
+    this.insert(s)
+    return true
+  }
+
+  async setArtwork(playedAt: number, artworkURL: string): Promise<boolean> {
+    const match = this.findByPlayedAt(playedAt)
+    if (!match) return false
+    match.artwork = artworkURL
+    return true
+  }
+
+  async recent(limit: number): Promise<Scrobble[]> {
+    return limit <= 0 ? [] : this.plays.slice(0, limit)
+  }
+
+  async totals(): Promise<Totals> {
+    if (this.cachedTotals) return this.cachedTotals
+
+    const artists = new Map<string, { name: string; plays: number }>()
+    const tracks = new Map<string, { name: string; artist: string; plays: number }>()
+    let ms = 0
+    let first: number | null = null
+
+    for (const p of this.plays) {
+      ms += p.durationMs
+      if (first === null || p.playedAt < first) first = p.playedAt
+
+      const a = norm(p.artist)
+      const artist = artists.get(a)
+      if (artist) artist.plays++
+      else artists.set(a, { name: p.artist, plays: 1 })
+
+      const t = `${norm(p.name)}\u0000${a}`
+      const track = tracks.get(t)
+      if (track) track.plays++
+      else tracks.set(t, { name: p.name, artist: p.artist, plays: 1 })
+    }
+
+    const byPlays = <T extends { plays: number; name: string }>(a: T, b: T) =>
+      b.plays - a.plays || a.name.localeCompare(b.name)
+
+    this.cachedTotals = {
+      totalTracks: this.plays.length,
+      uniqueTracks: tracks.size,
+      uniqueArtists: artists.size,
+      totalMinutes: Math.round(ms / 60_000),
+      firstScrobbleAt: first,
+      topArtists: [...artists.values()].sort(byPlays).slice(0, TOP_N),
+      topTracks: [...tracks.values()].sort(byPlays).slice(0, TOP_N),
+    }
+    return this.cachedTotals
+  }
+
+  async trackPlays(title: string, artist: string): Promise<number[]> {
+    const t = norm(title)
+    const a = norm(artist)
+    return this.plays
+      .filter((p) => norm(p.name) === t && norm(p.artist) === a)
+      .map((p) => p.playedAt)
+  }
+
+  async artistTracks(artist: string): Promise<ArtistTrack[]> {
+    const a = norm(artist)
+    const byTitle = new Map<string, ArtistTrack>()
+    for (const p of this.plays) {
+      if (norm(p.artist) !== a) continue
+      const key = norm(p.name)
+      const row = byTitle.get(key)
+      if (row) {
+        row.plays++
+        row.firstPlayedAt = Math.min(row.firstPlayedAt, p.playedAt)
+        row.lastPlayedAt = Math.max(row.lastPlayedAt, p.playedAt)
+      } else {
+        byTitle.set(key, { title: p.name, plays: 1, firstPlayedAt: p.playedAt, lastPlayedAt: p.playedAt })
+      }
+    }
+    return [...byTitle.values()].sort((x, y) => y.plays - x.plays || x.title.localeCompare(y.title))
+  }
+
+  async getMeta(key: string): Promise<string | null> {
+    return this.meta.get(key) ?? null
+  }
+
+  async setMeta(key: string, value: string | null): Promise<void> {
+    if (value === null) this.meta.delete(key)
+    else this.meta.set(key, value)
+  }
+
+  async initMeta(key: string, value: string): Promise<string> {
+    const existing = this.meta.get(key)
+    if (existing !== undefined) return existing
+    await this.setMeta(key, value)
+    return value
+  }
+}

@@ -11,44 +11,49 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:3000>. The root redirects to `/music`. You should see
-a 3D album carousel, a stats strip, and (briefly) a now-playing row at the
-top. The albums are clickable. The arrow keys work. Click the center album
-to expand the detail panel.
+Open <http://localhost:3000>. A server nobody has connected to opens on the
+setup screen; follow **See the page with sample songs** to reach `/music`. You
+should see a 3D album carousel, a stats strip, and a now-playing row at the
+top. The albums are clickable. The arrow keys work. Click the center album to
+expand the detail panel.
 
-If that worked, you're done with setup. Everything from here is making it
-yours.
+If that worked, you're done with setup. To put your own listening on it,
+[deploy it](deploy.md) and connect stylo. A phone cannot reach `localhost`.
 
 ## What's actually running
 
-Three things:
+1. **`/music`** — the page. Loads `/api/apple-music/history` on mount and
+   again every 45 seconds.
+2. **`/setup`** — connects the [stylo](https://github.com/clowe199/CloweScrobbler)
+   app. Shown first on a server nobody has connected to.
+3. **`/api/scrobble`** and friends — where stylo sends plays. The full list is
+   in [stylo-api.md](./stylo-api.md).
+4. **`/api/apple-music/history`** — what the page reads. It returns your plays
+   from the store, or the sample songs in `src/lib/sampleHistory.ts` while the
+   server is unconnected and empty.
+5. **`/api/apple-music/search`** — a proxy to the public iTunes Search API.
+   Powers artwork fallbacks and the 30-second previews. No key needed.
 
-1. **`/music`** — the page itself. Hits `/api/apple-music/history` on mount
-   to load your listening data.
-2. **`/api/apple-music/history`** — currently a stub that returns sample data
-   from `src/lib/sampleHistory.ts`. **This is the one file you'll replace.**
-   It is also the endpoint the [stylo](https://github.com/clowe199/CloweScrobbler)
-   app uses to test a connection — which is why a fork that cannot receive a
-   single scrobble still reports itself as connected. See
-   [stylo-api.md](./stylo-api.md) if that is what you are building toward.
-3. **`/api/apple-music/search`** — a live proxy to the public iTunes Search
-   API. Powers artwork fallbacks and the 30-second audio previews. No auth
-   needed, no env vars.
+Locally, plays are kept in a `data/` folder next to the code. Delete it to
+start over.
 
-There are two other stub endpoints (`/api/now-playing`, `/api/spotify/search`)
-which return placeholder values and which you can safely ignore for now.
+## Seeing your own data locally
 
-## The one knob worth touching first
+Open `/setup`, expand **Or enter it by hand**, and copy the key. Then send a
+play the way stylo would:
 
-Open [`src/lib/sampleHistory.ts`](../src/lib/sampleHistory.ts) and change one
-song. Save. Watch the page hot-reload with your edit.
+```bash
+curl -X POST http://localhost:3000/api/scrobble \
+  -H "Authorization: Bearer PASTE_THE_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Dreams","artist":"Fleetwood Mac","album":"Rumours","durationMs":257000,"playedAt":'"$(date +%s)"'000}'
+```
 
-Why this matters: it confirms the data flow works end-to-end. The history
-endpoint reads from this file, the page reads from the endpoint, and the
-UI reflects whatever you put in. When you swap this for a real data source
-later, the exact same flow will deliver real songs.
+Reload `/music`. The sample songs are gone and yours is there. That request
+also counts as stylo connecting, so the setup screen now reads "Connected"
+and no longer shows the key.
 
-## What the page expects from you
+## What the page reads
 
 The history endpoint returns a JSON object shaped like this:
 
@@ -73,8 +78,8 @@ The history endpoint returns a JSON object shaped like this:
 }
 ```
 
-That's the whole contract. As long as your endpoint returns this shape, the
-page works.
+That is everything the page needs. The same endpoint also returns the top
+artists and tracks that stylo's Stats screen uses.
 
 > **Tip.** The `artwork` field can be `null`. The page will look up cover
 > art via iTunes Search automatically. So you don't need to track artwork
@@ -88,9 +93,10 @@ Pick a path:
 - **You want to make it look like yours.** Head to [Customize](customize.md) —
   swap the accent color, the typography, the copy. Twenty minutes of work
   to fully rebrand.
-- **You want real data on it.** Head to [Wire up your data](data-sources.md) —
-  recipes for Last.fm, Spotify exports, MusicKit history, or a custom
-  database.
+- **You want your listening on it.** Head to [Deploy](deploy.md), then
+  connect stylo from the setup screen.
+- **You do not use stylo.** [Other data sources](data-sources.md) has recipes
+  for Last.fm and Spotify exports.
 - **You want to ship it.** Head to [Deploy](deploy.md) — one-click options
   and bare-metal instructions.
 
