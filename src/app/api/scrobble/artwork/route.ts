@@ -19,7 +19,7 @@ export async function PATCH(req: NextRequest) {
 
   let body: { playedAt?: unknown; artworkURL?: unknown }
   try {
-    body = await req.json()
+    body = (await req.json()) ?? {}
   } catch {
     return NextResponse.json({ error: 'Body must be JSON.' }, { status: 400 })
   }

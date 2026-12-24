@@ -1,12 +1,16 @@
-import { Pool } from 'pg'
+import { Pool, type PoolClient } from 'pg'
 import {
   DEDUPE_WINDOW_MS,
   TOP_N,
   type ArtistTrack,
   type Scrobble,
   type Store,
+  type TimeCorrection,
   type Totals,
 } from './types'
+
+/** Any fixed number: writes to the plays take turns behind it. */
+const WRITE_LOCK = 7_853_961
 
 /**
  * Postgres, for hosts where the disk does not last: Vercel (with the Neon
@@ -32,8 +36,10 @@ export class PostgresStore implements Store {
         album       TEXT,
         artwork     TEXT,
         played_at   BIGINT NOT NULL,
-        duration_ms BIGINT NOT NULL
+        duration_ms BIGINT NOT NULL,
+        estimated   BOOLEAN NOT NULL DEFAULT false
       );
+      ALTER TABLE scrobbles ADD COLUMN IF NOT EXISTS estimated BOOLEAN NOT NULL DEFAULT false;
       CREATE INDEX IF NOT EXISTS scrobbles_played_at_idx ON scrobbles (played_at DESC);
       CREATE INDEX IF NOT EXISTS scrobbles_artist_idx ON scrobbles (lower(artist));
       CREATE TABLE IF NOT EXISTS stylo_meta (
@@ -52,18 +58,96 @@ export class PostgresStore implements Store {
     return new PostgresStore(pool)
   }
 
+  /** Several statements that happen together or not at all. */
+  private async together<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect()
+    try {
+      await client.query('BEGIN')
+      const result = await work(client)
+      await client.query('COMMIT')
+      return result
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
+      throw err
+    } finally {
+      client.release()
+    }
+  }
+
   async addScrobble(s: Scrobble): Promise<boolean> {
-    // One statement, so the duplicate check and the insert cannot be split by
-    // another request arriving between them.
-    const res = await this.pool.query(
-      `INSERT INTO scrobbles (name, artist, album, artwork, played_at, duration_ms)
-       SELECT $1, $2, $3, $4, $5, $6
+    return (await this.addScrobbles([s])) > 0
+  }
+
+  async addScrobbles(plays: Scrobble[]): Promise<number> {
+    return this.together(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1)', [WRITE_LOCK])
+      let added = 0
+      for (const s of plays) if (await this.add(client, s)) added++
+      return added
+    })
+  }
+
+  private async add(client: PoolClient, s: Scrobble): Promise<boolean> {
+    // The lock taken by the caller means a resend that arrives while the first
+    // copy is still being stored waits, and then sees it.
+    const res = await client.query(
+      `INSERT INTO scrobbles (name, artist, album, artwork, played_at, duration_ms, estimated)
+       SELECT $1, $2, $3, $4, $5, $6, $8
        WHERE NOT EXISTS (
          SELECT 1 FROM scrobbles
          WHERE lower(name) = lower($1) AND lower(artist) = lower($2)
-           AND abs(played_at - $5::bigint) < $7
+           AND played_at > $5::bigint - $7 AND played_at < $5::bigint + $7
        )`,
-      [s.name, s.artist, s.album, s.artwork, s.playedAt, s.durationMs, DEDUPE_WINDOW_MS],
+      [s.name, s.artist, s.album, s.artwork, s.playedAt, s.durationMs, DEDUPE_WINDOW_MS, !!s.estimated],
+    )
+    if ((res.rowCount ?? 0) > 0) return true
+    if (!s.estimated) {
+      // The real play confirms the estimate, which can no longer be undone.
+      await client.query(
+        `UPDATE scrobbles SET estimated = false
+         WHERE estimated AND lower(name) = lower($1) AND lower(artist) = lower($2)
+           AND played_at > $3::bigint - $4 AND played_at < $3::bigint + $4`,
+        [s.name, s.artist, s.playedAt, DEDUPE_WINDOW_MS],
+      )
+    }
+    return false
+  }
+
+  async correctTime(c: TimeCorrection): Promise<'updated' | 'removed' | 'none'> {
+    return this.together(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock($1)', [WRITE_LOCK])
+      const found = await client.query(
+        `SELECT id FROM scrobbles
+         WHERE lower(name) = lower($1) AND lower(artist) = lower($2) AND played_at = $3
+         LIMIT 1 FOR UPDATE`,
+        [c.name, c.artist, c.from],
+      )
+      const id = found.rows[0]?.id
+      if (id === undefined) return 'none'
+      const real = await client.query(
+        `SELECT 1 FROM scrobbles
+         WHERE id <> $1 AND lower(name) = lower($2) AND lower(artist) = lower($3)
+           AND played_at > $4::bigint - $5 AND played_at < $4::bigint + $5 LIMIT 1`,
+        [id, c.name, c.artist, c.to, DEDUPE_WINDOW_MS],
+      )
+      if (real.rows.length > 0) {
+        await client.query('DELETE FROM scrobbles WHERE id = $1', [id])
+        return 'removed'
+      }
+      await client.query(
+        `UPDATE scrobbles SET played_at = $2, duration_ms = coalesce($3::bigint, duration_ms), estimated = false
+         WHERE id = $1`,
+        [id, c.to, c.durationMs],
+      )
+      return 'updated'
+    })
+  }
+
+  async removeEstimated(name: string, artist: string, playedAt: number): Promise<boolean> {
+    const res = await this.pool.query(
+      `DELETE FROM scrobbles
+       WHERE estimated AND lower(name) = lower($1) AND lower(artist) = lower($2) AND played_at = $3`,
+      [name, artist, playedAt],
     )
     return (res.rowCount ?? 0) > 0
   }
@@ -73,7 +157,7 @@ export class PostgresStore implements Store {
       `UPDATE scrobbles SET artwork = $2
        WHERE id = (
          SELECT id FROM scrobbles
-         WHERE abs(played_at - $1::bigint) < $3
+         WHERE played_at > $1::bigint - $3 AND played_at < $1::bigint + $3
          ORDER BY abs(played_at - $1::bigint) LIMIT 1
        )`,
       [playedAt, artworkURL, DEDUPE_WINDOW_MS],

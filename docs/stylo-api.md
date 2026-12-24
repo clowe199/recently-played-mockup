@@ -8,6 +8,9 @@ from a server you point it at.
 | stylo calls | this repo |
 | --- | --- |
 | `POST /api/scrobble` | ✅ receives plays, de-duplicated |
+| `POST /api/scrobble/batch` | ✅ up to 1,000 plays at once |
+| `PATCH /api/scrobble/time` | ✅ |
+| `DELETE /api/scrobble` | ✅ estimated plays only |
 | `PATCH /api/scrobble/artwork` | ✅ |
 | `POST /api/now-playing` | ✅ including `{"clear": true}` |
 | `GET /api/apple-music/history` | ✅ lifetime totals and recent plays |
@@ -34,7 +37,7 @@ Authorization: Bearer <key>
 Content-Type: application/json
 ```
 
-The write endpoints (`POST` and `PATCH`) require it and answer `401` without
+The write endpoints (`POST`, `PATCH` and `DELETE`) require it and answer `401` without
 it. The read endpoints are public, because they are what the public page is
 drawn from.
 
@@ -61,7 +64,8 @@ The one that matters. Called once per completed play.
   "durationMs": 178000,                // required
   "playedAt":   1755800000000,         // required, ms, when the play STARTED
   "album":      "Death of a Bachelor", // optional
-  "artwork":    "https://…/500x500bb.jpg" // optional
+  "artwork":    "https://…/500x500bb.jpg", // optional
+  "timeEstimated": true                // optional: Recover worked the time out
 }
 ```
 
@@ -69,13 +73,72 @@ The one that matters. Called once per completed play.
 { "success": true, "inserted": true }
 ```
 
-`inserted` should be `false` when you recognised the play as a duplicate and
+`inserted` should be `false` when you recognized the play as a duplicate and
 did not store it again. stylo shows that as **deduped** rather than an error,
 so returning it honestly keeps the log accurate.
 
 **Deduplicate on the server.** stylo retries failed scrobbles, and the Recover
 flow can resubmit an older play. Matching on `(name, artist, playedAt)` within
 a minute or so is enough.
+
+`timeEstimated` marks a play stylo found after the fact, whose time is its best
+guess. Remember it: only plays marked this way may be removed again. When the
+real play arrives as a duplicate of an estimate, drop the mark.
+
+---
+
+## `POST /api/scrobble/batch`
+
+Many plays in one request, for sending imported history. stylo sends 200 at a
+time. Each play is shaped as above.
+
+```jsonc
+{ "plays": [ { "name": "…", "artist": "…", "durationMs": 178000, "playedAt": 1755800000000 } ] }
+```
+
+```jsonc
+{ "success": true, "inserted": 187 }   // how many you did not have
+```
+
+Store all of them or none. stylo marks every play in the request as sent, so
+one that was quietly left out would never be sent again. On a server without
+this endpoint (`404` or `405`) stylo sends them one at a time.
+
+---
+
+## `PATCH /api/scrobble/time`
+
+Gives a play sent at an estimated time its real one.
+
+```jsonc
+{ "name": "Victorious", "artist": "Panic! At The Disco",
+  "from": 1755800000000, "to": 1755796400000, "durationMs": 178000 }
+```
+
+```jsonc
+{ "success": true, "updated": 1, "removed": 0 }
+```
+
+`from` matches exactly. If the real play is already stored near `to`, remove
+the estimate instead and answer `"removed": 1`. With both at `0`, stylo sends
+the play as a new one.
+
+---
+
+## `DELETE /api/scrobble`
+
+Takes back an estimate that turned out not to be a play.
+
+```jsonc
+{ "name": "Victorious", "artist": "Panic! At The Disco", "playedAt": 1755800000000 }
+```
+
+```jsonc
+{ "success": true, "removed": 1 }
+```
+
+Only ever remove a play marked `timeEstimated`. For any other answer
+`"removed": 0`.
 
 ---
 
@@ -118,7 +181,7 @@ real answer and stylo renders it as "no plays yet".
 
 **Match the artist the way it was written.** stylo strips featured credits
 before sending, so it asks about `Slayyyter`, never
-`Slayyyter feat. Ayesha Erotica`. If you store the full credit, normalise on
+`Slayyyter feat. Ayesha Erotica`. If you store the full credit, normalize on
 your side too or every featured track will look unplayed.
 
 ---

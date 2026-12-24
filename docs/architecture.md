@@ -36,6 +36,9 @@ project, but you'll want to read it before making structural changes.
 │  GET   /api/account, /api/health                                │
 │                                                                 │
 │  POST  /api/scrobble                    ◀── stylo, with the key │
+│  POST  /api/scrobble/batch              ◀── imported history    │
+│  PATCH /api/scrobble/time               ◀── a corrected time    │
+│  DELETE /api/scrobble                   ◀── an estimate undone  │
 │  PATCH /api/scrobble/artwork            ◀──                     │
 │  POST  /api/now-playing                 ◀──                     │
 └─────────────────────────────────────────────────────────────────┘
@@ -45,7 +48,7 @@ project, but you'll want to read it before making structural changes.
 │  src/lib/store/   Postgres, a folder, or memory, picked from    │
 │                   what the host provides                        │
 │  src/lib/auth.ts  the key: generated on /setup, or CRON_SECRET  │
-│  src/lib/site.ts  name, accent colour, home link                │
+│  src/lib/site.ts  name, accent color, home link                │
 └─────────────────────────────────────────────────────────────────┘
 ```
 

@@ -1,13 +1,15 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { MemoryStore } from './memory'
-import type { Scrobble } from './types'
+import type { Scrobble, TimeCorrection } from './types'
 
 /**
  * The memory store, plus a folder that outlives the process.
  *
  * `plays.jsonl` is an append-only log, one JSON object per line: either a
- * play, or `{"art":[playedAt,url]}` for artwork that arrived late. Appending
+ * play, or a note about an earlier one: `{"art":[playedAt,url]}` for artwork
+ * that arrived late, `{"time":{…}}` for a corrected time, `{"undo":{…}}` for an
+ * estimate taken back. Reading the file replays them in order. Appending
  * means a crash mid-write can cost at most the line being written, and the
  * file can be read, grepped or backed up with nothing but a text editor.
  * `meta.json` holds the handful of settings and is rewritten whole.
@@ -57,9 +59,20 @@ export class FileStore extends MemoryStore {
         if (match && typeof art[1] === 'string') match.artwork = art[1]
         continue
       }
+      const { time, undo } = row as { time?: TimeCorrection; undo?: { name: string; artist: string; playedAt: number } }
+      if (time) {
+        await super.correctTime(time)
+        continue
+      }
+      if (undo) {
+        await super.removeEstimated(undo.name, undo.artist, undo.playedAt)
+        continue
+      }
       const s = row as Scrobble
       if (typeof s.name === 'string' && typeof s.artist === 'string' && typeof s.playedAt === 'number') {
-        this.insert(s)
+        // Through the same check as when it arrived, so a real play that
+        // confirmed an estimate confirms it again.
+        await super.addScrobbles([s])
       }
     }
 
@@ -77,14 +90,37 @@ export class FileStore extends MemoryStore {
     return next
   }
 
-  async addScrobble(s: Scrobble): Promise<boolean> {
+  private note(line: object): Promise<void> {
+    return fs.appendFile(this.playsPath, JSON.stringify(line) + '\n')
+  }
+
+  async addScrobbles(plays: Scrobble[]): Promise<number> {
     return this.enqueue(async () => {
-      if (this.isDuplicate(s)) return false
+      const worthKeeping = plays.filter((s) => {
+        const same = this.sameListen(s)
+        return !same || (same.estimated && !s.estimated)
+      })
+      if (worthKeeping.length === 0) return 0
       // Disk first: a play that is on screen but not on disk would vanish on
       // the next restart, which is the exact failure this store exists to end.
-      await fs.appendFile(this.playsPath, JSON.stringify(s) + '\n')
-      this.insert(s)
-      return true
+      await fs.appendFile(this.playsPath, worthKeeping.map((s) => JSON.stringify(s) + '\n').join(''))
+      return super.addScrobbles(worthKeeping)
+    })
+  }
+
+  async correctTime(c: TimeCorrection): Promise<'updated' | 'removed' | 'none'> {
+    return this.enqueue(async () => {
+      if (!this.findExact(c.name, c.artist, c.from)) return 'none'
+      await this.note({ time: c })
+      return super.correctTime(c)
+    })
+  }
+
+  async removeEstimated(name: string, artist: string, playedAt: number): Promise<boolean> {
+    return this.enqueue(async () => {
+      if (!this.findExact(name, artist, playedAt)?.estimated) return false
+      await this.note({ undo: { name, artist, playedAt } })
+      return super.removeEstimated(name, artist, playedAt)
     })
   }
 

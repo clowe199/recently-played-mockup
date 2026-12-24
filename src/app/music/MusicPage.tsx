@@ -1133,7 +1133,7 @@ export default function MusicHistoryPage({ name, homeUrl }: {
                 className="ml-auto text-[9px] text-white/25 hover:text-white/40 tracking-[0.16em] uppercase transition-colors"
                 style={MONO}
               >
-                Apple Music API
+                Sent by stylo
               </a>
             </motion.div>
 
@@ -1204,7 +1204,7 @@ export default function MusicHistoryPage({ name, homeUrl }: {
 
             ) : (
 
-              /* ── Collapsed: full carousel centred, fills remaining height ── */
+              /* ── Collapsed: full carousel centered, fills remaining height ── */
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}

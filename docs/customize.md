@@ -18,7 +18,7 @@ ACCENT_COLOR=#1db954
 
 It defaults to Apple Music red, `#fc3c44`, and is used everywhere the eye
 lands: the now-playing visualizer, the progress bar, the play button, the dot
-in the corner mark. In code it is the Tailwind colour `accent` (`text-accent`,
+in the corner mark. In code it is the Tailwind color `accent` (`text-accent`,
 `bg-accent/25`) and the CSS variable `var(--accent)`.
 
 > **Pick something with high contrast against `#0a0a0f`.** The page is

@@ -11,6 +11,11 @@ export interface Scrobble {
   /** ms since epoch — when the play STARTED */
   playedAt: number
   durationMs: number
+  /**
+   * stylo worked out roughly when this play happened (Recover found it after
+   * the fact). Only plays marked this way can be taken back.
+   */
+  estimated?: boolean
 }
 
 export interface Totals {
@@ -30,6 +35,15 @@ export interface ArtistTrack {
   lastPlayedAt: number
 }
 
+export interface TimeCorrection {
+  name: string
+  artist: string
+  /** The time the play was sent with, exactly. */
+  from: number
+  to: number
+  durationMs: number | null
+}
+
 export interface Store {
   readonly kind: 'postgres' | 'file' | 'memory'
   /**
@@ -41,6 +55,15 @@ export interface Store {
 
   /** Returns false when this looked like a resend rather than a new play. */
   addScrobble(s: Scrobble): Promise<boolean>
+  /** Several at once, in order. Returns how many were new. */
+  addScrobbles(plays: Scrobble[]): Promise<number>
+  /**
+   * Gives a play its real time. Where the real play is already here, the
+   * estimate is removed instead, so one listen never counts twice.
+   */
+  correctTime(c: TimeCorrection): Promise<'updated' | 'removed' | 'none'>
+  /** Takes back a play whose time was estimated. Never touches any other. */
+  removeEstimated(name: string, artist: string, playedAt: number): Promise<boolean>
   /** Backfills art for a play that arrived before its artwork resolved. */
   setArtwork(playedAt: number, artworkURL: string): Promise<boolean>
   /** Newest first. */

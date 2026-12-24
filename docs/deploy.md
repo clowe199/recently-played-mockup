@@ -46,6 +46,9 @@ needs a volume to survive a redeploy:
 Open the domain and connect stylo. If you skipped step 2 the setup screen says
 so instead of connecting.
 
+If you build your own image, leave out any `VOLUME` line: Railway refuses a
+Dockerfile that has one, and the volume attached in step 2 does its job.
+
 Prefer a database? Add a Postgres service and reference its `DATABASE_URL`
 from this one. The server uses Postgres whenever that variable exists.
 
@@ -68,13 +71,14 @@ container and go when it does.
 ```bash
 git clone https://github.com/clowe199/recently-played-mockup
 cd recently-played-mockup
-npm install
+npm ci
 npm run build
 npm run start  # listens on $PORT or 3000
 ```
 
 Plays are kept in `data/` next to the code. Back that folder up and you have
-backed up everything. Set `DATA_DIR` to put it somewhere else.
+backed up everything. One server at a time per folder: two running on the same
+one would not see each other's plays. Set `DATA_DIR` to put it somewhere else.
 
 Run it under a process manager so it survives reboots. A `systemd` unit
 (`/etc/systemd/system/music.service`):
@@ -136,6 +140,17 @@ value, then enter that value in stylo.
 
 ---
 
+## Updating
+
+Bring the new code into the repository your host deploys from and push it; the
+host redeploys. On your own machine: `git pull && npm ci && npm run build`,
+then restart.
+
+Your plays, name and key are kept. A database from
+an older version gains the new column the first time the new version starts.
+
+---
+
 ## Settings
 
 All optional. See [`.env.example`](../.env.example) for the full list.
@@ -143,7 +158,7 @@ All optional. See [`.env.example`](../.env.example) for the full list.
 | Variable | What it does |
 | --- | --- |
 | `SITE_NAME` | Your name. Also settable on the setup screen. |
-| `ACCENT_COLOR` | Accent colour as hex, for example `#1db954`. |
+| `ACCENT_COLOR` | Accent color as hex, for example `#1db954`. |
 | `HOME_URL` | Adds a "home" link in the corner of the page. |
 | `CRON_SECRET` | Your own key, in place of the generated one. |
 | `DATABASE_URL` | Use this Postgres database. |
