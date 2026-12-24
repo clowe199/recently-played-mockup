@@ -5,7 +5,7 @@ import { getStore } from './store'
  *
  *   SITE_NAME     your name. Also settable from /setup, which is where most
  *                 people will do it. The variable wins if both exist.
- *   ACCENT_COLOR  a hex colour like #1db954. Defaults to Apple Music red.
+ *   ACCENT_COLOR  a hex color like #1db954. Defaults to Apple Music red.
  *   HOME_URL      where the "home" link in the corner goes. Hidden if unset.
  */
 

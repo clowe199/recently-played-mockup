@@ -63,7 +63,7 @@ export async function POST(req: NextRequest) {
 
   let body: { name?: unknown; artist?: unknown; album?: unknown; artwork?: unknown; clear?: unknown }
   try {
-    body = await req.json()
+    body = (await req.json()) ?? {}
   } catch {
     return NextResponse.json({ error: 'Body must be JSON.' }, { status: 400 })
   }

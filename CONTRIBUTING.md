@@ -30,7 +30,10 @@ This is a small project. Contributions welcome but not expected.
 1. Fork.
 2. Branch off `main`.
 3. Make the change.
-4. Verify it builds (`npm run build`).
+4. Run `npm run typecheck && npm run build && npm test`. The tests start the
+   built server and talk to it the way stylo does, once with plays in a folder
+   and once in Postgres. They bring their own database.
+   GitHub runs the same checks, and builds the Docker image, on every PR.
 5. Open a PR with a one-paragraph description of what changed and why.
 
 That's it.

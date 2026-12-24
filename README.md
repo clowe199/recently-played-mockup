@@ -4,7 +4,7 @@
 > listen.
 
 This is the listening page from [clowe.dev/music](https://clowe.dev/music),
-packaged so anyone can have one. The [stylo](https://github.com/clowe199/CloweScrobbler)
+packaged so anyone can have one. The [stylo](https://clowe.dev/stylo)
 iOS app watches Apple Music on your iPhone and sends each play here. This
 project receives them, keeps them, and draws the page.
 
@@ -68,10 +68,11 @@ A single animated page at `/music`:
 - A **now-playing strip** that appears while something is playing
 - A **detail panel** per album with the track list, replay counts and
   30-second previews from the public iTunes Search API
-- **Ambient colour** behind everything, taken from the selected album's art
+- **Ambient color** behind everything, taken from the selected album's art
 
 Behind it, the endpoints stylo talks to: receiving plays, de-duplicating
-retries, backfilling artwork, now-playing, and the lifetime history the app's
+retries, taking years of imported history in one go, correcting a play's time,
+backfilling artwork, now-playing, and the lifetime history the app's
 Stats and Track Details screens read back. See [docs/stylo-api.md](docs/stylo-api.md).
 
 Next.js 15, TypeScript, Tailwind and Framer Motion. MIT licensed.
@@ -83,7 +84,7 @@ No code edits needed for the basics:
 | What | How |
 | --- | --- |
 | Your name, and the initial in the corner | Type it on the setup screen, or set `SITE_NAME` |
-| The accent colour | Set `ACCENT_COLOR` to a hex value like `#1db954` |
+| The accent color | Set `ACCENT_COLOR` to a hex value like `#1db954` |
 | A "home" link back to your own site | Set `HOME_URL` |
 
 Everything beyond that is in [docs/customize.md](docs/customize.md).
@@ -96,7 +97,7 @@ Everything beyond that is in [docs/customize.md](docs/customize.md).
 | [**Deploy**](docs/deploy.md) | Vercel, Railway, Docker and bare-metal Node |
 | [**stylo API**](docs/stylo-api.md) | Every endpoint the app calls, with examples |
 | [**Other data sources**](docs/data-sources.md) | Where plays are kept, and feeding the page from Last.fm or a Spotify export instead |
-| [**Customize**](docs/customize.md) | Colours, fonts and copy |
+| [**Customize**](docs/customize.md) | Colors, fonts and copy |
 | [**Architecture**](docs/architecture.md) | How the page is built and why it animates the way it does |
 
 ## License

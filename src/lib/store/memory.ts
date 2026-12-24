@@ -4,6 +4,7 @@ import {
   type ArtistTrack,
   type Scrobble,
   type Store,
+  type TimeCorrection,
   type Totals,
 } from './types'
 
@@ -32,11 +33,12 @@ export class MemoryStore implements Store {
    * call failed, and its Recover flow resubmits older plays it thinks were
    * missed — so the same play genuinely does arrive twice.
    */
-  protected isDuplicate(s: Scrobble): boolean {
+  protected sameListen(s: { name: string; artist: string; playedAt: number }, except?: Scrobble) {
     const name = norm(s.name)
     const artist = norm(s.artist)
-    return this.plays.some(
+    return this.plays.find(
       (p) =>
+        p !== except &&
         Math.abs(p.playedAt - s.playedAt) < DEDUPE_WINDOW_MS &&
         norm(p.name) === name &&
         norm(p.artist) === artist,
@@ -44,11 +46,16 @@ export class MemoryStore implements Store {
   }
 
   protected insert(s: Scrobble): void {
-    // Almost every play is newer than everything stored, so this is usually
-    // an unshift. Recover can send older ones, which is what the search is for.
-    let i = 0
-    while (i < this.plays.length && this.plays[i].playedAt > s.playedAt) i++
-    this.plays.splice(i, 0, s)
+    // Newest first. Halving the range finds the place quickly even for an
+    // import of years of old plays.
+    let lo = 0
+    let hi = this.plays.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (this.plays[mid].playedAt > s.playedAt) lo = mid + 1
+      else hi = mid
+    }
+    this.plays.splice(lo, 0, s)
     this.cachedTotals = null
   }
 
@@ -56,9 +63,60 @@ export class MemoryStore implements Store {
     return this.plays.find((p) => Math.abs(p.playedAt - playedAt) < DEDUPE_WINDOW_MS)
   }
 
+  protected findExact(name: string, artist: string, playedAt: number): Scrobble | undefined {
+    const n = norm(name)
+    const a = norm(artist)
+    return this.plays.find((p) => p.playedAt === playedAt && norm(p.name) === n && norm(p.artist) === a)
+  }
+
+  protected take(play: Scrobble): void {
+    this.plays = this.plays.filter((p) => p !== play)
+    this.cachedTotals = null
+  }
+
+  /** Changes a play's time in place in the list's order. */
+  protected move(play: Scrobble, to: number, durationMs: number | null): void {
+    this.take(play)
+    play.playedAt = to
+    if (durationMs) play.durationMs = durationMs
+    delete play.estimated
+    this.insert(play)
+  }
+
   async addScrobble(s: Scrobble): Promise<boolean> {
-    if (this.isDuplicate(s)) return false
-    this.insert(s)
+    return (await this.addScrobbles([s])) > 0
+  }
+
+  async addScrobbles(plays: Scrobble[]): Promise<number> {
+    let added = 0
+    for (const s of plays) {
+      const same = this.sameListen(s)
+      if (!same) {
+        this.insert(s)
+        added++
+      } else if (same.estimated && !s.estimated) {
+        // The real play confirms the estimate, which can no longer be undone.
+        delete same.estimated
+      }
+    }
+    return added
+  }
+
+  async correctTime(c: TimeCorrection): Promise<'updated' | 'removed' | 'none'> {
+    const play = this.findExact(c.name, c.artist, c.from)
+    if (!play) return 'none'
+    if (this.sameListen({ name: c.name, artist: c.artist, playedAt: c.to }, play)) {
+      this.take(play)
+      return 'removed'
+    }
+    this.move(play, c.to, c.durationMs)
+    return 'updated'
+  }
+
+  async removeEstimated(name: string, artist: string, playedAt: number): Promise<boolean> {
+    const play = this.findExact(name, artist, playedAt)
+    if (!play?.estimated) return false
+    this.take(play)
     return true
   }
 

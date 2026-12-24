@@ -24,7 +24,7 @@ If that worked, you're done with setup. To put your own listening on it,
 
 1. **`/music`** — the page. Loads `/api/apple-music/history` on mount and
    again every 45 seconds.
-2. **`/setup`** — connects the [stylo](https://github.com/clowe199/CloweScrobbler)
+2. **`/setup`** — connects the [stylo](https://clowe.dev/stylo)
    app. Shown first on a server nobody has connected to.
 3. **`/api/scrobble`** and friends — where stylo sends plays. The full list is
    in [stylo-api.md](./stylo-api.md).

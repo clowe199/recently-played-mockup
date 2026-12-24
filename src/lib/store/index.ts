@@ -4,7 +4,7 @@ import { MemoryStore } from './memory'
 import { PostgresStore } from './postgres'
 import type { Store } from './types'
 
-export type { ArtistTrack, Scrobble, Store, Totals } from './types'
+export type { ArtistTrack, Scrobble, Store, TimeCorrection, Totals } from './types'
 
 /**
  * Picks where plays are kept, from what the host offers. Nothing to configure
