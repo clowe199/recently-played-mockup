@@ -1120,17 +1120,17 @@ export default function MusicHistoryPage({ name, homeUrl }: {
               className="flex-shrink-0 flex items-baseline gap-2 mt-1.5 pb-3 border-b border-white/[0.06]"
             >
               <span className="tabular-nums text-white/80" style={{ ...DRUK, fontSize: '1.05rem' }}>{processedData.totalPlays.toLocaleString()}</span>
-              <span className="text-[9px] text-white/35 uppercase tracking-[0.18em]" style={MONO}>plays</span>
+              <span className="text-[9px] text-white/35 uppercase tracking-[0.18em]" style={MONO}>{processedData.totalPlays === 1 ? 'play' : 'plays'}</span>
               <span className="text-white/10 mx-0.5">·</span>
               <span className="tabular-nums text-white/80" style={{ ...DRUK, fontSize: '1.05rem' }}>{processedData.uniqueTracks.toLocaleString()}</span>
-              <span className="text-[9px] text-white/35 uppercase tracking-[0.18em]" style={MONO}>tracks</span>
+              <span className="text-[9px] text-white/35 uppercase tracking-[0.18em]" style={MONO}>{processedData.uniqueTracks === 1 ? 'track' : 'tracks'}</span>
               <span className="text-white/10 mx-0.5">·</span>
               <span className="tabular-nums text-white/80" style={{ ...DRUK, fontSize: '1.05rem' }}>{formatMinutes(processedData.totalMinutes)}</span>
               <span className="text-[9px] text-white/35 uppercase tracking-[0.18em]" style={MONO}>listened</span>
               <a
-                href="https://developer.apple.com/documentation/applemusicapi"
+                href="https://clowe.dev/stylo"
                 target="_blank" rel="noopener noreferrer"
-                className="ml-auto text-[9px] text-white/25 hover:text-white/40 tracking-[0.16em] uppercase transition-colors"
+                className="hidden sm:inline ml-auto text-[9px] text-white/25 hover:text-white/40 tracking-[0.16em] uppercase transition-colors"
                 style={MONO}
               >
                 Sent by stylo

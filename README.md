@@ -4,7 +4,7 @@
 > listen.
 
 This is the listening page from [clowe.dev/music](https://clowe.dev/music),
-packaged so anyone can have one. The [stylo](https://github.com/clowe199/CloweScrobbler)
+packaged so anyone can have one. The [stylo](https://clowe.dev/stylo)
 iOS app watches Apple Music on your iPhone and sends each play here. This
 project receives them, keeps them, and draws the page.
 

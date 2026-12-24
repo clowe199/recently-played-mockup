@@ -1,6 +1,6 @@
 # The stylo API contract
 
-What the [stylo](https://github.com/clowe199/CloweScrobbler) iOS app expects
+What the [stylo](https://clowe.dev/stylo) iOS app expects
 from a server you point it at.
 
 ## What this repo implements
